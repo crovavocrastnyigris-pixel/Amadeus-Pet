@@ -104,7 +104,6 @@ files["app/src/main/AndroidManifest.xml"] = """<?xml version="1.0" encoding="utf
     </application>
 </manifest>
 """
-
 files["app/src/main/java/com/amadeus/pet/MainActivity.kt"] = """package com.amadeus.pet
 import android.Manifest
 import android.content.Intent
@@ -250,3 +249,98 @@ class PetOverlayService : Service(), TextToSpeech.OnInitListener {
             x = m.widthPixels - w - 40
             y = m.heightPixels - h - 150
         }
+        petView.setOnTouchListener(object : View.OnTouchListener {
+            var ix = 0; var iy = 0; var tx = 0f; var ty = 0f; var click = false
+            override fun onTouch(v: View, e: MotionEvent): Boolean {
+                when (e.action) {
+                    MotionEvent.ACTION_DOWN -> { ix = params.x; iy = params.y; tx = e.rawX; ty = e.rawY; click = true; return true }
+                    MotionEvent.ACTION_MOVE -> {
+                        val dx = (e.rawX - tx).toInt(); val dy = (e.rawY - ty).toInt()
+                        if (Math.abs(dx) > 12 || Math.abs(dy) > 12) click = false
+                        params.x = ix + dx; params.y = iy + dy
+                        wm.updateViewLayout(petView, params)
+                        return true
+                    }
+                    MotionEvent.ACTION_UP -> {
+                        if (click) {
+                            if (e.y < petView.height * 0.33) reactToHeadpat() else startListening()
+                        }
+                        return true
+                    }
+                }
+                return false
+            }
+        })
+        wm.addView(petView, params)
+    }
+
+    fun setHomeVisibility(isHome: Boolean) {
+        scope.launch { petView.visibility = if (isHome) View.VISIBLE else View.GONE }
+    }
+
+    private fun reactToHeadpat() {
+        scope.launch {
+            petView.setImageResource(R.drawable.happy)
+            speak("Хватит гладить, я вообще-то занята.")
+            delay(2500)
+            if (!isSpeaking && !isWalking) petView.setImageResource(R.drawable.idle)
+        }
+    }
+
+    private fun startLifeCycle() {
+        scope.launch {
+            while (isActive) {
+                delay(Random.nextLong(3000, 6500))
+                if (!isSpeaking && !isWalking && !isListening && petView.visibility == View.VISIBLE) {
+                    petView.setImageResource(R.drawable.blink)
+                    delay(180)
+                    if (!isSpeaking && !isWalking && !isListening) petView.setImageResource(R.drawable.idle)
+                }
+            }
+        }
+        scope.launch {
+            while (isActive) {
+                delay(Random.nextLong(15000, 30000))
+                if (!isSpeaking && !isListening && petView.visibility == View.VISIBLE) walkAcrossScreen()
+            }
+        }
+    }
+
+    private suspend fun walkAcrossScreen() {
+        isWalking = true
+        val sw = resources.displayMetrics.widthPixels
+        val target = Random.nextInt(20, (sw - params.width - 20).coerceAtLeast(30))
+        val right = target > params.x
+        petView.scaleX = if (right) -1f else 1f
+        petView.setImageResource(R.drawable.walk)
+        while (Math.abs(params.x - target) > 10 && !isListening && !isSpeaking) {
+            params.x += if (right) 8 else -8
+            wm.updateViewLayout(petView, params)
+            delay(35)
+        }
+        petView.scaleX = 1f
+        petView.setImageResource(R.drawable.idle)
+        isWalking = false
+    }
+
+    private fun startListening() {
+        isListening = true
+        petView.setImageResource(R.drawable.think)
+        val i = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE, "ru-RU")
+        }
+        try { sr.startListening(i) } catch (e: Exception) { isListening = false; petView.setImageResource(R.drawable.idle) }
+    }
+
+    private fun setupSpeech() {
+        sr = SpeechRecognizer.createSpeechRecognizer(this)
+        sr.setRecognitionListener(object : RecognitionListener {
+            override fun onResults(r: Bundle?) {
+                isListening = false
+                val t = r?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull() ?: ""
+                if (t.isNotBlank()) respond(t) else petView.setImageResource(R.drawable.idle)
+            }
+            override fun onError(e: Int) { isListening = false; petView.setImageResource(R.drawable.idle) }
+            override fun onReadyForSpeech(p: Bundle?) {}
+            override fun onBeginningOfSpeech() {}
