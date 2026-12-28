@@ -344,3 +344,78 @@ class PetOverlayService : Service(), TextToSpeech.OnInitListener {
             override fun onError(e: Int) { isListening = false; petView.setImageResource(R.drawable.idle) }
             override fun onReadyForSpeech(p: Bundle?) {}
             override fun onBeginningOfSpeech() {}
+            override fun onRmsChanged(p: Float) {}
+            override fun onBufferReceived(p: ByteArray?) {}
+            override fun onEndOfSpeech() {}
+            override fun onPartialResults(p: Bundle?) {}
+            override fun onEvent(p: Int, p1: Bundle?) {}
+        })
+    }
+
+    private fun respond(t: String) {
+        scope.launch {
+            petView.setImageResource(R.drawable.think)
+            delay(600)
+            val reply = when {
+                t.contains("привет", true) -> "Привет. Я на месте, слежу за системой."
+                t.contains("как дела", true) -> "Нормально. Заряд в норме, работаю в штатном режиме."
+                t.contains("кто ты", true) -> "Я система Амадеус. Твой персональный ассистент."
+                else -> "Я тебя услышала: $t. Скоро подключим мой основной мозг."
+            }
+            speak(reply)
+        }
+    }
+
+    private fun speak(t: String) {
+        isSpeaking = true
+        petView.setImageResource(R.drawable.talk)
+        tts.speak(t, TextToSpeech.QUEUE_FLUSH, null, "amadeus")
+        scope.launch {
+            delay((t.length * 75L).coerceAtLeast(1500L))
+            isSpeaking = false
+            petView.setImageResource(R.drawable.idle)
+        }
+    }
+
+    override fun onInit(s: Int) {
+        if (s == TextToSpeech.SUCCESS) {
+            tts.language = Locale("ru", "RU")
+            tts.setPitch(1.08f)
+        }
+    }
+
+    private fun startNotification() {
+        val id = "amadeus_ch"
+        if (Build.VERSION.SDK_INT >= 26) {
+            getSystemService(NotificationManager::class.java).createNotificationChannel(
+                NotificationChannel(id, "Amadeus", NotificationManager.IMPORTANCE_LOW)
+            )
+        }
+        startForeground(1, NotificationCompat.Builder(this, id)
+            .setContentTitle("Система Amadeus активна")
+            .setContentText("Только на рабочем столе")
+            .setSmallIcon(android.R.drawable.ic_dialog_info)
+            .build()
+        )
+    }
+
+    override fun onDestroy() {
+        super.onDestroy()
+        instance = null
+        scope.cancel()
+        wm.removeView(petView)
+        tts.shutdown()
+        sr.destroy()
+    }
+
+    override fun onBind(i: Intent?): IBinder? = null
+}
+"""
+
+for path, content in files.items():
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(content.strip() + "\n")
+
+subprocess.run(["gradle", "wrapper", "--gradle-version", "8.5"], check=True)
+os.chmod("gradlew", 0o755)
+subprocess.run(["./gradlew", "assembleDebug"], check=True)
