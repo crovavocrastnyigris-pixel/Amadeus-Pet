@@ -70,7 +70,7 @@ files["app/src/main/res/values/strings.xml"] = """<resources>
 """
 
 files["app/src/main/res/xml/accessibility_config.xml"] = """<?xml version="1.0" encoding="utf-8"?>
-<accessibility-service xmlns:android="http://android.com"
+<accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
     android:accessibilityEventTypes="typeWindowStateChanged"
     android:accessibilityFeedbackType="feedbackGeneric"
     android:notificationTimeout="100"
@@ -79,7 +79,7 @@ files["app/src/main/res/xml/accessibility_config.xml"] = """<?xml version="1.0" 
 """
 
 files["app/src/main/AndroidManifest.xml"] = """<?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://android.com">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
