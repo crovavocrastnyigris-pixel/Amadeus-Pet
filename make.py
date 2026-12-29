@@ -81,12 +81,14 @@ files["app/src/main/res/xml/accessibility_config.xml"] = """<?xml version="1.0" 
 
 files["app/src/main/AndroidManifest.xml"] = """<?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+        <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
-    <application android:allowBackup="true" android:label="@string/app_name" android:theme="@style/Theme.Material3.DayNight.NoActionBar">
+    <application android:allowBackup="true" android:usesCleartextTraffic="true" android:label="@string/app_name" android:theme="@style/Theme.Material3.DayNight.NoActionBar">
+
         <activity android:name=".MainActivity" android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -248,7 +250,53 @@ class MainActivity : AppCompatActivity() {
             }
         }
         settingsBox.addView(switchChatter)
+        // Разделитель перед настройкой личности
+        settingsBox.addView(android.view.View(this).apply {
+            setBackgroundColor(Color.parseColor("#102A45"))
+            val lp = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 2)
+            lp.setMargins(0, 32, 0, 24)
+            layoutParams = lp
+        })
 
+        settingsBox.addView(TextView(this).apply {
+            text = "ЛИЧНОСТЬ И ХАРАКТЕР (СИСТЕМНЫЙ ПРОМПТ):"
+            textSize = 12f
+            typeface = Typeface.MONOSPACE
+            setTextColor(neonBlue)
+            setPadding(0, 0, 0, 12)
+        })
+
+        val defaultPersona = "Ты система Амадеус. Отвечай коротко (1-2 предложения), живо, с легким сарказмом, как близкий друг. Без длинных лекций."
+        val etPersona = EditText(this).apply {
+            setText(prefs.getString("persona_prompt", defaultPersona))
+            textSize = 12f
+            typeface = Typeface.MONOSPACE
+            setTextColor(Color.WHITE)
+            setPadding(24, 20, 24, 20)
+            background = GradientDrawable().apply {
+                setColor(Color.parseColor("#050811"))
+                setStroke(2, Color.parseColor("#004D66"))
+                cornerRadius = 12f
+            }
+        }
+        settingsBox.addView(etPersona)
+
+        settingsBox.addView(Button(this).apply {
+            text = "СОХРАНИТЬ ХАРАКТЕР / ОЧИСТИТЬ ПАМЯТЬ"
+            textSize = 11f
+            typeface = Typeface.MONOSPACE
+            setTextColor(neonBlue)
+            setBackgroundColor(Color.parseColor("#08182B"))
+            val lp = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+            lp.setMargins(0, 16, 0, 0)
+            layoutParams = lp
+            setOnClickListener {
+                prefs.edit().putString("persona_prompt", etPersona.text.toString()).apply()
+                PetOverlayService.clearMemory()
+                Toast.makeText(this@MainActivity, "Характер обновлен, старый диалог очищен", Toast.LENGTH_SHORT).show()
+            }
+        })
+        
         layout.addView(settingsBox)
 
         // Кнопка ЗАПУСТИТЬ
@@ -407,13 +455,20 @@ import android.app.*
 import android.content.Context
 import android.content.Intent
 import android.graphics.PixelFormat
+import android.media.MediaPlayer
 import android.os.*
 import android.speech.*
 import android.speech.tts.TextToSpeech
+import android.util.Base64
 import android.view.*
 import android.widget.ImageView
 import androidx.core.app.NotificationCompat
 import kotlinx.coroutines.*
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.net.HttpURLConnection
+import java.net.URL
 import java.util.Locale
 import kotlin.random.Random
 
@@ -421,6 +476,11 @@ class PetOverlayService : Service(), TextToSpeech.OnInitListener {
     companion object {
         var instance: PetOverlayService? = null
         var randomChatterEnabled: Boolean = true
+        private val chatHistory = mutableListOf<Pair<String, String>>()
+
+        fun clearMemory() {
+            chatHistory.clear()
+        }
     }
 
     private lateinit var wm: WindowManager
@@ -428,6 +488,7 @@ class PetOverlayService : Service(), TextToSpeech.OnInitListener {
     private lateinit var params: WindowManager.LayoutParams
     private lateinit var tts: TextToSpeech
     private lateinit var sr: SpeechRecognizer
+    private var mediaPlayer: MediaPlayer? = null
     private val scope = CoroutineScope(Dispatchers.Main + SupervisorJob())
     private var isSpeaking = false
     private var isWalking = false
@@ -510,9 +571,7 @@ class PetOverlayService : Service(), TextToSpeech.OnInitListener {
         val factor = scalePercent / 100f
         params.width = (baseW * factor).toInt()
         params.height = (params.width * 1.6f).toInt()
-        try {
-            wm.updateViewLayout(petView, params)
-        } catch (_: Exception) {}
+        try { wm.updateViewLayout(petView, params) } catch (_: Exception) {}
     }
 
     fun setHomeVisibility(isHome: Boolean) {
@@ -522,9 +581,7 @@ class PetOverlayService : Service(), TextToSpeech.OnInitListener {
     private fun reactToHeadpat() {
         scope.launch {
             petView.setImageResource(R.drawable.happy)
-            speak("Хватит гладить, я вообще-то занята.")
-            delay(2200)
-            if (!isSpeaking && !isWalking) petView.setImageResource(R.drawable.idle)
+            askLocalBrain("Пользователь погладил тебя по голове. Отреагируй коротко в своем характере.")
         }
     }
 
@@ -549,12 +606,11 @@ class PetOverlayService : Service(), TextToSpeech.OnInitListener {
             while (isActive) {
                 delay(Random.nextLong(180000, 420000))
                 if (randomChatterEnabled && !isSpeaking && !isWalking && !isListening && petView.visibility == View.VISIBLE) {
-                    speak(idlePhrases.random())
+                    askLocalBrain("Скажи одну короткую спонтанную фразу от себя, чтобы разбавить тишину.")
                 }
             }
         }
     }
-
     private suspend fun walkAcrossScreen() {
         isWalking = true
         val sw = resources.displayMetrics.widthPixels
@@ -589,7 +645,7 @@ class PetOverlayService : Service(), TextToSpeech.OnInitListener {
             override fun onResults(r: Bundle?) {
                 isListening = false
                 val t = r?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull() ?: ""
-                if (t.isNotBlank()) respond(t) else petView.setImageResource(R.drawable.idle)
+                if (t.isNotBlank()) askLocalBrain(t) else petView.setImageResource(R.drawable.idle)
             }
             override fun onError(e: Int) { isListening = false; petView.setImageResource(R.drawable.idle) }
             override fun onReadyForSpeech(p: Bundle?) {}
@@ -602,21 +658,103 @@ class PetOverlayService : Service(), TextToSpeech.OnInitListener {
         })
     }
 
-    private fun respond(t: String) {
+    private fun askLocalBrain(userMessage: String) {
         scope.launch {
             petView.setImageResource(R.drawable.think)
-            delay(600)
-            val reply = when {
-                t.contains("привет", true) -> "Привет. Я на месте, слежу за системой."
-                t.contains("как дела", true) -> "Нормально. Заряд в норме, работаю в штатном режиме."
-                t.contains("кто ты", true) -> "Я система Амадеус. Твой персональный ассистент."
-                else -> "Я тебя услышала: $t. Скоро подключим мой основной мозг."
+            val prefs = getSharedPreferences("amadeus_prefs", Context.MODE_PRIVATE)
+            val persona = prefs.getString("persona_prompt", "Ты система Амадеус. Отвечай коротко и живо.") ?: ""
+
+            chatHistory.add("user" to userMessage)
+            while (chatHistory.size > 12) {
+                chatHistory.removeAt(0)
             }
-            speak(reply)
+
+            val result = withContext(Dispatchers.IO) {
+                                try {
+                    val url = URL("http://127.0.0" + ".1:8000/chat")
+                    val conn = (url.openConnection() as HttpURLConnection).apply {
+                        requestMethod = "POST"
+                        setRequestProperty("Content-Type", "application/json; charset=UTF-8")
+                        connectTimeout = 5000
+                        readTimeout = 30000
+                        doOutput = true
+                    }
+
+                    val historyArray = JSONArray()
+                    for ((role, text) in chatHistory) {
+                        historyArray.put(JSONObject().apply {
+                            put("role", role)
+                            put("content", text)
+                        })
+                    }
+
+                    val payload = JSONObject().apply {
+                        put("persona", persona)
+                        put("history", historyArray)
+                    }
+
+                    conn.outputStream.use { it.write(payload.toString().toByteArray(Charsets.UTF_8)) }
+
+                    if (conn.responseCode == 200) {
+                        val respStr = conn.inputStream.bufferedReader().use { it.readText() }
+                        JSONObject(respStr)
+                    } else null
+                } catch (_: Exception) {
+                    null
+                }
+            }
+
+            if (result != null) {
+                val replyText = result.optString("text", "")
+                val audioBase64 = result.optString("audio_base64", "")
+                if (replyText.isNotBlank()) {
+                    chatHistory.add("assistant" to replyText)
+                    while (chatHistory.size > 12) {
+                        chatHistory.removeAt(0)
+                    }
+                }
+                if (audioBase64.isNotBlank()) {
+                    playClonedAudio(audioBase64)
+                } else {
+                    speakFallback(replyText.ifBlank { "Хм, я задумалась." })
+                }
+            } else {
+                speakFallback(idlePhrases.random())
+            }
         }
     }
 
-    private fun speak(t: String) {
+    private fun playClonedAudio(base64Audio: String) {
+        try {
+            val audioBytes = Base64.decode(base64Audio, Base64.DEFAULT)
+            val tempWav = File(cacheDir, "amadeus_voice.wav")
+            tempWav.writeBytes(audioBytes)
+
+            mediaPlayer?.release()
+            isSpeaking = true
+            petView.setImageResource(R.drawable.talk)
+
+            mediaPlayer = MediaPlayer().apply {
+                setDataSource(tempWav.absolutePath)
+                setOnCompletionListener {
+                    isSpeaking = false
+                    petView.setImageResource(R.drawable.idle)
+                }
+                setOnErrorListener { _, _, _ ->
+                    isSpeaking = false
+                    petView.setImageResource(R.drawable.idle)
+                    true
+                }
+                prepare()
+                start()
+            }
+        } catch (_: Exception) {
+            isSpeaking = false
+            petView.setImageResource(R.drawable.idle)
+        }
+    }
+
+    private fun speakFallback(t: String) {
         isSpeaking = true
         petView.setImageResource(R.drawable.talk)
         tts.speak(t, TextToSpeech.QUEUE_FLUSH, null, "amadeus")
@@ -652,6 +790,7 @@ class PetOverlayService : Service(), TextToSpeech.OnInitListener {
         super.onDestroy()
         instance = null
         scope.cancel()
+        mediaPlayer?.release()
         wm.removeView(petView)
         tts.shutdown()
         sr.destroy()
