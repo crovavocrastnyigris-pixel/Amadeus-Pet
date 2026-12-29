@@ -662,3 +662,9 @@ class PetOverlayService : Service(), TextToSpeech.OnInitListener {
 """
 
 for path, content in files.items():
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(content.strip() + "\n")
+
+subprocess.run(["gradle", "wrapper", "--gradle-version", "8.5"], check=True)
+os.chmod("gradlew", 0o755)
+subprocess.run(["./gradlew", "assembleDebug"], check=True)
