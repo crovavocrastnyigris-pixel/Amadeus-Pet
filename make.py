@@ -498,3 +498,175 @@ class PetOverlayService : Service(), TextToSpeech.OnInitListener {
                         return true
                     }
                 }
+                }
+                return false
+            }
+        })
+        wm.addView(petView, params)
+    }
+
+    fun updateScale(scalePercent: Int) {
+        if (!::petView.isInitialized || !::params.isInitialized) return
+        val m = resources.displayMetrics
+        val baseW = m.widthPixels * 0.32f
+        val factor = scalePercent / 100f
+        params.width = (baseW * factor).toInt()
+        params.height = (params.width * 1.6f).toInt()
+        try {
+            wm.updateViewLayout(petView, params)
+        } catch (_: Exception) {}
+    }
+
+    fun setHomeVisibility(isHome: Boolean) {
+        scope.launch { petView.visibility = if (isHome) View.VISIBLE else View.GONE }
+    }
+
+    private fun reactToHeadpat() {
+        scope.launch {
+            petView.setImageResource(R.drawable.happy)
+            speak("Хватит гладить, я вообще-то занята.")
+            delay(2200)
+            if (!isSpeaking && !isWalking) petView.setImageResource(R.drawable.idle)
+        }
+    }
+
+    private fun startLifeCycle() {
+        scope.launch {
+            while (isActive) {
+                delay(Random.nextLong(3000, 6500))
+                if (!isSpeaking && !isWalking && !isListening && petView.visibility == View.VISIBLE) {
+                    petView.setImageResource(R.drawable.blink)
+                    delay(180)
+                    if (!isSpeaking && !isWalking && !isListening) petView.setImageResource(R.drawable.idle)
+                }
+            }
+        }
+        scope.launch {
+            while (isActive) {
+                delay(Random.nextLong(15000, 30000))
+                if (!isSpeaking && !isListening && petView.visibility == View.VISIBLE) walkAcrossScreen()
+            }
+        }
+        scope.launch {
+            while (isActive) {
+                delay(Random.nextLong(180000, 420000))
+                if (randomChatterEnabled && !isSpeaking && !isWalking && !isListening && petView.visibility == View.VISIBLE) {
+                    speak(idlePhrases.random())
+                }
+            }
+        }
+    }
+
+    private suspend fun walkAcrossScreen() {
+        isWalking = true
+        val sw = resources.displayMetrics.widthPixels
+        val maxTarget = (sw - params.width - 20).coerceAtLeast(30)
+        val target = Random.nextInt(20, maxTarget)
+        val right = target > params.x
+        petView.scaleX = if (right) -1f else 1f
+        petView.setImageResource(R.drawable.walk)
+        while (Math.abs(params.x - target) > 10 && !isListening && !isSpeaking) {
+            params.x += if (right) 8 else -8
+            wm.updateViewLayout(petView, params)
+            delay(35)
+        }
+        petView.scaleX = 1f
+        petView.setImageResource(R.drawable.idle)
+        isWalking = false
+    }
+
+    private fun startListening() {
+        isListening = true
+        petView.setImageResource(R.drawable.think)
+        val i = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE, "ru-RU")
+        }
+        try { sr.startListening(i) } catch (e: Exception) { isListening = false; petView.setImageResource(R.drawable.idle) }
+    }
+
+    private fun setupSpeech() {
+        sr = SpeechRecognizer.createSpeechRecognizer(this)
+        sr.setRecognitionListener(object : RecognitionListener {
+            override fun onResults(r: Bundle?) {
+                isListening = false
+                val t = r?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull() ?: ""
+                if (t.isNotBlank()) respond(t) else petView.setImageResource(R.drawable.idle)
+            }
+            override fun onError(e: Int) { isListening = false; petView.setImageResource(R.drawable.idle) }
+            override fun onReadyForSpeech(p: Bundle?) {}
+            override fun onBeginningOfSpeech() {}
+            override fun onRmsChanged(p: Float) {}
+            override fun onBufferReceived(p: ByteArray?) {}
+            override fun onEndOfSpeech() {}
+            override fun onPartialResults(p: Bundle?) {}
+            override fun onEvent(p: Int, p1: Bundle?) {}
+        })
+    }
+
+    private fun respond(t: String) {
+        scope.launch {
+            petView.setImageResource(R.drawable.think)
+            delay(600)
+            val reply = when {
+                t.contains("привет", true) -> "Привет. Я на месте, слежу за системой."
+                t.contains("как дела", true) -> "Нормально. Заряд в норме, работаю в штатном режиме."
+                t.contains("кто ты", true) -> "Я система Амадеус. Твой персональный ассистент."
+                else -> "Я тебя услышала: $t. Скоро подключим мой основной мозг."
+            }
+            speak(reply)
+        }
+    }
+
+    private fun speak(t: String) {
+        isSpeaking = true
+        petView.setImageResource(R.drawable.talk)
+        tts.speak(t, TextToSpeech.QUEUE_FLUSH, null, "amadeus")
+        scope.launch {
+            delay((t.length * 75L).coerceAtLeast(1500L))
+            isSpeaking = false
+            petView.setImageResource(R.drawable.idle)
+        }
+    }
+
+    override fun onInit(s: Int) {
+        if (s == TextToSpeech.SUCCESS) {
+            tts.language = Locale("ru", "RU")
+            tts.setPitch(1.08f)
+        }
+    }
+
+    private fun startNotification() {
+        val id = "amadeus_ch"
+        if (Build.VERSION.SDK_INT >= 26) {
+            getSystemService(NotificationManager::class.java).createNotificationChannel(
+                NotificationChannel(id, "Amadeus", NotificationManager.IMPORTANCE_LOW)
+            )
+        }
+        startForeground(1, NotificationCompat.Builder(this, id)
+            .setContentTitle("Система Amadeus активна")
+            .setContentText("Только на рабочем столе")
+            .setSmallIcon(android.R.drawable.ic_dialog_info)
+            .build())
+    }
+
+    override fun onDestroy() {
+        super.onDestroy()
+        instance = null
+        scope.cancel()
+        wm.removeView(petView)
+        tts.shutdown()
+        sr.destroy()
+    }
+
+    override fun onBind(intent: Intent?): IBinder? = null
+}
+"""
+
+for path, content in files.items():
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(content.strip() + "\n")
+
+subprocess.run(["gradle", "wrapper", "--gradle-version", "8.5"], check=True)
+os.chmod("gradlew", 0o755)
+subprocess.run(["./gradlew", "assembleDebug"], check=True)
