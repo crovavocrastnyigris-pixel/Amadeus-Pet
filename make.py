@@ -348,7 +348,7 @@ class MainActivity : AppCompatActivity() {
             lp.setMargins(0, 0, 0, 24)
             layoutParams = lp
         }  
-        }
+        
         private fun updatePermissionButtonState() {
         if (!::btnPermissions.isInitialized) return
         if (hasAllPermissions()) {
