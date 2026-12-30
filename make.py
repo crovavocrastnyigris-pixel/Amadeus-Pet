@@ -89,6 +89,7 @@ files["app/src/main/AndroidManifest.xml"] = """<?xml version="1.0" encoding="utf
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <queries>
         <intent>
@@ -102,13 +103,13 @@ files["app/src/main/AndroidManifest.xml"] = """<?xml version="1.0" encoding="utf
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
-        <service android:name=".PetOverlayService" android:enabled="true" android:exported="false" android:foregroundServiceType="specialUse">
+        <service android:name=".PetOverlayService" android:enabled="true" android:exported="false" android:foregroundServiceType="specialUse|microphone">
             <property android:name="android.app.property.SPECIAL_USE_FGS_SUBTYPE" android:value="desktop_pet"/>
         </service>
         <service android:name=".LauncherDetectorService" android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE" android:exported="true">
             <intent-filter>
                 <action android:name="android.accessibilityservice.AccessibilityService" />
-            </intent-filter>files["app/src/main/java/com/amadeus/pet/MainActivity.kt
+                        </intent-filter>
             <meta-data android:name="android.accessibilityservice" android:resource="@xml/accessibility_config" />
         </service>
     </application>
@@ -427,7 +428,7 @@ class LauncherDetectorService : AccessibilityService() {
     override fun onAccessibilityEvent(e: AccessibilityEvent?) {
         if (e?.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
             val pkg = e.packageName?.toString() ?: return
-            if (pkg == "com.android.systemui" || pkg == packageName || pkg.contains("inputmethod")) return
+                        if (pkg.contains("systemui") || pkg == packageName || pkg.contains("inputmethod") || pkg.contains("volume")) return
             PetOverlayService.instance?.setHomeVisibility(launchers.contains(pkg))
         }
     }
@@ -943,11 +944,26 @@ class PetOverlayService : Service(), TextToSpeech.OnInitListener {
                 NotificationChannel(id, "Amadeus", NotificationManager.IMPORTANCE_LOW)
             )
         }
-        startForeground(1, NotificationCompat.Builder(this, id)
+        val notif = NotificationCompat.Builder(this, id)
             .setContentTitle("Система Amadeus v3.0 активна")
             .setContentText("Только на рабочем столе")
             .setSmallIcon(android.R.drawable.ic_dialog_info)
-            .build())
+            .build()
+
+        if (Build.VERSION.SDK_INT >= 34) {
+            val hasMic = androidx.core.content.ContextCompat.checkSelfPermission(
+                this, android.Manifest.permission.RECORD_AUDIO
+            ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+            val fgsType = if (hasMic) {
+                android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE or
+                android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+            } else {
+                android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
+            }
+            startForeground(1, notif, fgsType)
+        } else {
+            startForeground(1, notif)
+        }
     }
 
         
