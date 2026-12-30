@@ -391,7 +391,7 @@ class LauncherDetectorService : AccessibilityService() {
     override fun onInterrupt() {}
 }
 """
-
+"""
 files["app/src/main/java/com/amadeus/pet/PetOverlayService.kt"] = """package com.amadeus.pet
 
 import android.app.*
@@ -841,4 +841,25 @@ class PetOverlayService : Service(), TextToSpeech.OnInitListener {
             .setSmallIcon(android.R.drawable.ic_dialog_info)
             .build())
     }
+    override fun onDestroy() {
+        super.onDestroy()
+        instance = null
+        scope.cancel()
+        mediaPlayer?.release()
+        wm.removeView(petView)
+        wm.removeView(micBtn)
+        tts.shutdown()
+        sr.destroy()
+    }
 
+    override fun onBind(intent: Intent?): IBinder? = null
+}
+"""
+
+for path, content in files.items():
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(content.strip() + "\n")
+
+subprocess.run(["gradle", "wrapper", "--gradle-version", "8.5"], check=True)
+os.chmod("gradlew", 0o755)
+subprocess.run(["./gradlew", "assembleDebug"], check=True)
