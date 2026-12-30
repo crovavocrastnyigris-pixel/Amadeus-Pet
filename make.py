@@ -347,19 +347,19 @@ class MainActivity : AppCompatActivity() {
             )
             lp.setMargins(0, 0, 0, 24)
             layoutParams = lp
-        }    
-        private fun updatePermissionButtonState() {
-        if (!::permBtn.isInitialized) return
-        if (hasAllPermissions()) {
-            permBtn.text = "✓ ВСЕ ПРАВА ВЫДАНЫ (СБРОС)"
-            (permBtn.background as? GradientDrawable)?.setStroke(3, Color.parseColor("#00E676"))
-            permBtn.setTextColor(Color.parseColor("#00E676"))
-        } else {
-            permBtn.text = "⚠ ВЫДАТЬ ВСЕ ПРАВА"
-            (permBtn.background as? GradientDrawable)?.setStroke(3, Color.parseColor("#FF5252"))
-            permBtn.setTextColor(Color.parseColor("#FF5252"))
+        }  
         }
-    }
+        private fun updatePermissionButtonState() {
+        if (!::btnPermissions.isInitialized) return
+        if (hasAllPermissions()) {
+            btnPermissions.text = "✓ ВСЕ ПРАВА ВЫДАНЫ (СБРОС)"
+            (btnPermissions.background as? GradientDrawable)?.setStroke(3, Color.parseColor("#00E676"))
+            btnPermissions.setTextColor(Color.parseColor("#00E676"))
+        } else {
+            btnPermissions.text = "⚠ ВЫДАТЬ ВСЕ ПРАВА"
+            (btnPermissions.background as? GradientDrawable)?.setStroke(3, Color.parseColor("#FF5252"))
+            btnPermissions.setTextColor(Color.parseColor("#FF5252"))
+        }
 
     private fun handlePermissionsAction() {
         if (hasAllPermissions()) {
