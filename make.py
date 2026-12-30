@@ -108,12 +108,12 @@ files["app/src/main/AndroidManifest.xml"] = """<?xml version="1.0" encoding="utf
         <service android:name=".LauncherDetectorService" android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE" android:exported="true">
             <intent-filter>
                 <action android:name="android.accessibilityservice.AccessibilityService" />
-            </intent-filter>
+            </intent-filter>files["app/src/main/java/com/amadeus/pet/MainActivity.kt
             <meta-data android:name="android.accessibilityservice" android:resource="@xml/accessibility_config" />
         </service>
     </application>
 </manifest>
-"""
+""" 
 files["app/src/main/java/com/amadeus/pet/MainActivity.kt"] = """package com.amadeus.pet
 
 import android.Manifest
@@ -247,7 +247,7 @@ class MainActivity : AppCompatActivity() {
             setOnCheckedChangeListener { _, isChecked ->
                 prefs.edit().putBoolean("random_chatter", isChecked).apply()
                 PetOverlayService.randomChatterEnabled = isChecked
-            }}
+            }
         }
         settingsBox.addView(switchChatter)
 
@@ -347,9 +347,10 @@ class MainActivity : AppCompatActivity() {
             )
             lp.setMargins(0, 0, 0, 24)
             layoutParams = lp
-        }  
-        
-        private fun updatePermissionButtonState() {
+        }
+    }
+
+    private fun updatePermissionButtonState() {
         if (!::btnPermissions.isInitialized) return
         if (hasAllPermissions()) {
             btnPermissions.text = "✓ ВСЕ ПРАВА ВЫДАНЫ (СБРОС)"
@@ -360,6 +361,7 @@ class MainActivity : AppCompatActivity() {
             (btnPermissions.background as? GradientDrawable)?.setStroke(3, Color.parseColor("#FF5252"))
             btnPermissions.setTextColor(Color.parseColor("#FF5252"))
         }
+    }
 
     private fun handlePermissionsAction() {
         if (hasAllPermissions()) {
@@ -431,7 +433,7 @@ class LauncherDetectorService : AccessibilityService() {
     }
 
     override fun onInterrupt() {}
-}}
+}
 """
 files["app/src/main/java/com/amadeus/pet/PetOverlayService.kt"] = """package com.amadeus.pet
 
