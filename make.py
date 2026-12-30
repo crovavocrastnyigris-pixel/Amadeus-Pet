@@ -362,6 +362,12 @@ class MainActivity : AppCompatActivity() {
 
     private fun isAccessibilityEnabled(): Boolean {
         val expected = "$packageName/${LauncherDetectorService::class.java.canonicalName}"
+                val enabled = Settings.Secure.getString(contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES) ?: return false
+        return enabled.split(':').any { it.equals(expected, ignoreCase = true) }
+    }
+}
+"""
+
 files["app/src/main/java/com/amadeus/pet/LauncherDetectorService.kt"] = """package com.amadeus.pet
 
 import android.accessibilityservice.AccessibilityService
@@ -390,7 +396,6 @@ class LauncherDetectorService : AccessibilityService() {
 
     override fun onInterrupt() {}
 }
-"""
 """
 files["app/src/main/java/com/amadeus/pet/PetOverlayService.kt"] = """package com.amadeus.pet
 
