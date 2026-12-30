@@ -714,118 +714,183 @@ class PetOverlayService : Service(), TextToSpeech.OnInitListener {
         isBusyAction = false
         if (!isSpeaking && !isListening) playIdleGif()
     }
+    private var audioRecord: android.media.AudioRecord? = null
+    private var recordJob: Job? = null
 
     private fun interruptAndListen() {
+        if (isListening) {
+            isListening = false
+            return
+        }
         actionJob?.cancel()
         isBusyAction = false
         petView.scaleX = 1f
-        mediaPlayer?.stop()
+        try { mediaPlayer?.stop() } catch (_: Exception) {}
         tts.stop()
         isSpeaking = false
 
         isListening = true
         setMicHighlight(true)
+        micBtn.text = "■"
         playIdleGif()
 
-        val i = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-            putExtra(RecognizerIntent.EXTRA_LANGUAGE, "ru-RU")
-            putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, packageName)
-        }
-        try {
-            sr.startListening(i)
-        } catch (_: Exception) {
+        recordJob = scope.launch(Dispatchers.IO) {
+            val sampleRate = 16000
+            val bufSize = android.media.AudioRecord.getMinBufferSize(
+                sampleRate,
+                android.media.AudioFormat.CHANNEL_IN_MONO,
+                android.media.AudioFormat.ENCODING_PCM_16BIT
+            ).coerceAtLeast(4096)
+
+            val pcmOut = java.io.ByteArrayOutputStream()
+            try {
+                val rec = android.media.AudioRecord(
+                    android.media.MediaRecorder.AudioSource.MIC,
+                    sampleRate,
+                    android.media.AudioFormat.CHANNEL_IN_MONO,
+                    android.media.AudioFormat.ENCODING_PCM_16BIT,
+                    bufSize
+                )
+                audioRecord = rec
+                rec.startRecording()
+                val buf = ByteArray(bufSize)
+                val startTime = System.currentTimeMillis()
+                while (isListening && System.currentTimeMillis() - startTime < 12000) {
+                    val read = rec.read(buf, 0, buf.size)
+                    if (read > 0) pcmOut.write(buf, 0, read)
+                }
+                rec.stop()
+                rec.release()
+            } catch (_: Exception) {}
+
             isListening = false
-            setMicHighlight(false)
-            playIdleGif()
+            val pcmData = pcmOut.toByteArray()
+            withContext(Dispatchers.Main) {
+                micBtn.text = "…"
+                (micBtn.background as? GradientDrawable)?.setStroke(
+                    (resources.displayMetrics.density * 3).toInt(),
+                    Color.parseColor("#FFD600")
+                )
+                micBtn.setTextColor(Color.parseColor("#FFD600"))
+            }
+
+            if (pcmData.size > 3200) {
+                val wavBytes = addWavHeader(pcmData, sampleRate)
+                val b64In = Base64.encodeToString(wavBytes, Base64.NO_WRAP)
+                sendAudioToBrain(b64In)
+            } else {
+                withContext(Dispatchers.Main) { resetMicBtn() }
+            }
         }
     }
 
-    private fun setupSpeech() {
-        sr = SpeechRecognizer.createSpeechRecognizer(this)
-        sr.setRecognitionListener(object : RecognitionListener {
-            override fun onResults(r: Bundle?) {
-                isListening = false
-                setMicHighlight(false)
-                val t = r?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull() ?: ""
-                if (t.isNotBlank()) askLocalBrain(t) else playIdleGif()
-            }
-            override fun onError(e: Int) {
-                isListening = false
-                setMicHighlight(false)
-                playIdleGif()
-            }
-            override fun onReadyForSpeech(p: Bundle?) {}
-            override fun onBeginningOfSpeech() {}
-            override fun onRmsChanged(p: Float) {}
-            override fun onBufferReceived(p: ByteArray?) {}
-            override fun onEndOfSpeech() {}
-            override fun onPartialResults(p: Bundle?) {}
-            override fun onEvent(p: Int, p1: Bundle?) {}
-        })
+    private fun resetMicBtn() {
+        micBtn.text = "◉"
+        setMicHighlight(false)
+        if (!isSpeaking) playIdleGif()
     }
+
+    private fun addWavHeader(pcm: ByteArray, rate: Int): ByteArray {
+        val totalDataLen = pcm.size + 36
+        val byteRate = rate * 2
+        val header = java.nio.ByteBuffer.allocate(44).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+        header.put("RIFF".toByteArray())
+        header.putInt(totalDataLen)
+        header.put("WAVE".toByteArray())
+        header.put("fmt ".toByteArray())
+        header.putInt(16)
+        header.putShort(1)
+        header.putShort(1)
+        header.putInt(rate)
+        header.putInt(byteRate)
+        header.putShort(2)
+        header.putShort(16)
+        header.put("data".toByteArray())
+        header.putInt(pcm.size)
+        return header.array() + pcm
+    }
+
+    private fun setupSpeech() {}
 
     private fun askLocalBrain(userMessage: String) {
         scope.launch {
-            playIdleGif()
-            val prefs = getSharedPreferences("amadeus_prefs", Context.MODE_PRIVATE)
-            val persona = prefs.getString("persona_prompt", "Ты система Амадеус. Отвечай коротко и живо.") ?: ""
+            sendPromptToServer(userMessage, "")
+        }
+    }
 
+    private fun sendAudioToBrain(audioInB64: String) {
+        scope.launch {
+            sendPromptToServer("", audioInB64)
+        }
+    }
+
+    private suspend fun sendPromptToServer(userMessage: String, audioInB64: String) {
+        playIdleGif()
+        val prefs = getSharedPreferences("amadeus_prefs", Context.MODE_PRIVATE)
+        val persona = prefs.getString("persona_prompt", "Ты система Амадеус. Отвечай коротко (1-2 предложения), живо, с легким сарказмом, как близкий друг.") ?: ""
+
+        if (userMessage.isNotBlank()) {
             chatHistory.add("user" to userMessage)
             while (chatHistory.size > 12) chatHistory.removeAt(0)
+        }
 
-            val result = withContext(Dispatchers.IO) {
-                try {
-                    val url = URL("http://127.0.0" + ".1:8000/chat")
-                    val conn = (url.openConnection() as HttpURLConnection).apply {
-                        requestMethod = "POST"
-                        setRequestProperty("Content-Type", "application/json; charset=UTF-8")
-                        connectTimeout = 5000
-                        readTimeout = 30000
-                        doOutput = true
-                    }
-                    val historyArray = JSONArray()
-                    for ((role, text) in chatHistory) {
-                        historyArray.put(JSONObject().apply {
-                            put("role", role)
-                            put("content", text)
-                        })
-                    }
-                    val payload = JSONObject().apply {
-                        put("persona", persona)
-                        put("history", historyArray)
-                    }
-                    conn.outputStream.use { it.write(payload.toString().toByteArray(Charsets.UTF_8)) }
-
-                    if (conn.responseCode == 200) {
-                        JSONObject(conn.inputStream.bufferedReader().use { it.readText() })
-                    } else null
-                } catch (_: Exception) {
-                    null
+        val result = withContext(Dispatchers.IO) {
+            try {
+                val url = URL("http://127.0.0" + ".1:8000/chat")
+                val conn = (url.openConnection() as HttpURLConnection).apply {
+                    requestMethod = "POST"
+                    setRequestProperty("Content-Type", "application/json; charset=UTF-8")
+                    connectTimeout = 5000
+                    readTimeout = 90000
+                    doOutput = true
                 }
+                val historyArray = JSONArray()
+                for ((role, text) in chatHistory) {
+                    historyArray.put(JSONObject().apply {
+                        put("role", role)
+                        put("content", text)
+                    })
+                }
+                val payload = JSONObject().apply {
+                    put("persona", persona)
+                    put("history", historyArray)
+                    if (userMessage.isNotBlank()) put("text", userMessage)
+                    if (audioInB64.isNotBlank()) put("audio_in_base64", audioInB64)
+                }
+                conn.outputStream.use { it.write(payload.toString().toByteArray(Charsets.UTF_8)) }
+                if (conn.responseCode == 200) {
+                    JSONObject(conn.inputStream.bufferedReader().use { it.readText() })
+                } else null
+            } catch (_: Exception) {
+                null
             }
+        }
 
-            if (result != null) {
-                val replyText = result.optString("text", "")
-                val audioBase64 = result.optString("audio_base64", "")
-                if (replyText.isNotBlank()) {
-                    chatHistory.add("assistant" to replyText)
-                    while (chatHistory.size > 12) chatHistory.removeAt(0)
-                }
-                if (audioBase64.isNotBlank()) {
-                    playClonedAudio(audioBase64)
-                } else {
-                    speakFallback(replyText.ifBlank { "Хм, я задумалась." })
-                }
-            } else {
-                speakFallback(idlePhrases.random())
+        resetMicBtn()
+
+        if (result != null) {
+            val heardText = result.optString("user_text", "")
+            if (audioInB64.isNotBlank() && heardText.isNotBlank()) {
+                chatHistory.add("user" to heardText)
+                while (chatHistory.size > 12) chatHistory.removeAt(0)
+            }
+            val replyText = result.optString("text", "")
+            val audioBase64 = result.optString("audio_base64", "")
+            if (replyText.isNotBlank()) {
+                chatHistory.add("assistant" to replyText)
+                while (chatHistory.size > 12) chatHistory.removeAt(0)
+            }
+            if (audioBase64.isNotBlank()) {
+                playClonedAudio(audioBase64)
+            } else if (replyText.isNotBlank()) {
+                speakFallback(replyText)
             }
         }
     }
 
-    private fun playClonedAudio(base64Audio: String) {
+    private fun playClonedAudio(b64: String) {
         try {
-            val audioBytes = Base64.decode(base64Audio, Base64.DEFAULT)
+            val audioBytes = Base64.decode(b64, Base64.DEFAULT)
             val tempWav = File(cacheDir, "amadeus_voice.wav")
             tempWav.writeBytes(audioBytes)
 
@@ -864,8 +929,8 @@ class PetOverlayService : Service(), TextToSpeech.OnInitListener {
         }
     }
 
-    override fun onInit(s: Int) {
-        if (s == TextToSpeech.SUCCESS) {
+    override fun onInit(status: Int) {
+        if (status == TextToSpeech.SUCCESS) {
             tts.language = Locale("ru", "RU")
             tts.setPitch(1.08f)
         }
@@ -884,6 +949,8 @@ class PetOverlayService : Service(), TextToSpeech.OnInitListener {
             .setSmallIcon(android.R.drawable.ic_dialog_info)
             .build())
     }
+
+        
     override fun onDestroy() {
         super.onDestroy()
         instance = null
