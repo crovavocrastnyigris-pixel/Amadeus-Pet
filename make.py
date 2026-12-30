@@ -247,7 +247,7 @@ class MainActivity : AppCompatActivity() {
             setOnCheckedChangeListener { _, isChecked ->
                 prefs.edit().putBoolean("random_chatter", isChecked).apply()
                 PetOverlayService.randomChatterEnabled = isChecked
-            }
+            }}
         }
         settingsBox.addView(switchChatter)
 
@@ -431,7 +431,7 @@ class LauncherDetectorService : AccessibilityService() {
     }
 
     override fun onInterrupt() {}
-}
+}}
 """
 files["app/src/main/java/com/amadeus/pet/PetOverlayService.kt"] = """package com.amadeus.pet
 
