@@ -10,9 +10,12 @@ dirs = [
 for d in dirs:
     os.makedirs(d, exist_ok=True)
 
-for img in ["idle", "blink", "talk", "think", "happy", "walk"]:
-    if os.path.exists(f"{img}.png"):
-        shutil.copy(f"{img}.png", f"app/src/main/res/drawable/{img}.png")
+gifs = ["Talk", "Loading", "Loading2", "Dance", "Guitar", "Go"]
+for g in gifs:
+    for fname in [f"{g}.gif", f"{g.lower()}.gif"]:
+        if os.path.exists(fname):
+            shutil.copy(fname, f"app/src/main/res/drawable/{g.lower()}.gif")
+            break
 
 files = {}
 
@@ -45,10 +48,10 @@ android {
     compileSdk 34
     defaultConfig {
         applicationId "com.amadeus.pet"
-        minSdk 26
+        minSdk 28
         targetSdk 34
-        versionCode 2
-        versionName "2.0"
+        versionCode 3
+        versionName "3.0"
     }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
@@ -81,14 +84,18 @@ files["app/src/main/res/xml/accessibility_config.xml"] = """<?xml version="1.0" 
 
 files["app/src/main/AndroidManifest.xml"] = """<?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-        <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <queries>
+        <intent>
+            <action android:name="android.speech.RecognitionService" />
+        </intent>
+    </queries>
     <application android:allowBackup="true" android:usesCleartextTraffic="true" android:label="@string/app_name" android:theme="@style/Theme.Material3.DayNight.NoActionBar">
-
         <activity android:name=".MainActivity" android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -107,7 +114,6 @@ files["app/src/main/AndroidManifest.xml"] = """<?xml version="1.0" encoding="utf
     </application>
 </manifest>
 """
-
 files["app/src/main/java/com/amadeus/pet/MainActivity.kt"] = """package com.amadeus.pet
 
 import android.Manifest
@@ -155,9 +161,8 @@ class MainActivity : AppCompatActivity() {
             setPadding(56, 80, 56, 80)
         }
 
-        // Заголовок в стиле терминала Amadeus
         layout.addView(TextView(this).apply {
-            text = "[ AMADEUS SYSTEM // v2.0 ]"
+            text = "[ AMADEUS SYSTEM // v3.0 ]"
             textSize = 22f
             typeface = Typeface.MONOSPACE
             setTypeface(typeface, Typeface.BOLD)
@@ -167,21 +172,19 @@ class MainActivity : AppCompatActivity() {
         })
 
         layout.addView(TextView(this).apply {
-            text = "NEURAL INTERFACE CONTROL PANEL"
+            text = "ANIMATED NEURAL CORE"
             textSize = 11f
             typeface = Typeface.MONOSPACE
             setTextColor(Color.parseColor("#4D88A8"))
             gravity = Gravity.CENTER
-            setPadding(0, 0, 0, 56)
+            setPadding(0, 0, 0, 48)
         })
 
-        // Кнопка управления всеми правами (Выдать / Забрать)
         btnPermissions = createNeonButton("", neonBlue, cardBg).apply {
             setOnClickListener { handlePermissionsAction() }
         }
         layout.addView(btnPermissions)
 
-        // Блок настроек (Размер + Фоновая болтовня)
         val settingsBox = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(36, 36, 36, 36)
@@ -194,11 +197,10 @@ class MainActivity : AppCompatActivity() {
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
             )
-            lp.setMargins(0, 24, 0, 36)
+            lp.setMargins(0, 16, 0, 32)
             layoutParams = lp
         }
 
-        // Ползунок размера модели
         val currentScale = prefs.getInt("pet_scale", 100)
         tvScaleLabel = TextView(this).apply {
             text = "МАСШТАБ МОДЕЛИ: $currentScale%"
@@ -210,7 +212,7 @@ class MainActivity : AppCompatActivity() {
         settingsBox.addView(tvScaleLabel)
 
         val seekBar = SeekBar(this).apply {
-            max = 150 // диапазон от 50% до 200%
+            max = 150
             progress = (currentScale - 50).coerceIn(0, 150)
             progressTintList = ColorStateList.valueOf(neonBlue)
             thumbTintList = ColorStateList.valueOf(neonBlue)
@@ -227,15 +229,13 @@ class MainActivity : AppCompatActivity() {
         }
         settingsBox.addView(seekBar)
 
-        // Разделитель
         settingsBox.addView(android.view.View(this).apply {
             setBackgroundColor(Color.parseColor("#102A45"))
             val lp = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 2)
-            lp.setMargins(0, 32, 0, 32)
+            lp.setMargins(0, 28, 0, 28)
             layoutParams = lp
         })
 
-        // Тумблер фоновой болтовни
         val switchChatter = Switch(this).apply {
             text = "АВТОНОМНАЯ РЕЧЬ (БОЛТОВНЯ)"
             textSize = 14f
@@ -250,23 +250,23 @@ class MainActivity : AppCompatActivity() {
             }
         }
         settingsBox.addView(switchChatter)
-        // Разделитель перед настройкой личности
+
         settingsBox.addView(android.view.View(this).apply {
             setBackgroundColor(Color.parseColor("#102A45"))
             val lp = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 2)
-            lp.setMargins(0, 32, 0, 24)
+            lp.setMargins(0, 28, 0, 24)
             layoutParams = lp
         })
 
         settingsBox.addView(TextView(this).apply {
-            text = "ЛИЧНОСТЬ И ХАРАКТЕР (СИСТЕМНЫЙ ПРОМПТ):"
+            text = "ЛИЧНОСТЬ И ХАРАКТЕР:"
             textSize = 12f
             typeface = Typeface.MONOSPACE
             setTextColor(neonBlue)
             setPadding(0, 0, 0, 12)
         })
 
-        val defaultPersona = "Ты система Амадеус. Отвечай коротко (1-2 предложения), живо, с легким сарказмом, как близкий друг. Без длинных лекций."
+        val defaultPersona = "Ты система Амадеус. Отвечай коротко (1-2 предложения), живо, с легким сарказмом, как близкий друг."
         val etPersona = EditText(this).apply {
             setText(prefs.getString("persona_prompt", defaultPersona))
             textSize = 12f
@@ -282,7 +282,7 @@ class MainActivity : AppCompatActivity() {
         settingsBox.addView(etPersona)
 
         settingsBox.addView(Button(this).apply {
-            text = "СОХРАНИТЬ ХАРАКТЕР / ОЧИСТИТЬ ПАМЯТЬ"
+            text = "СОХРАНИТЬ ХАРАКТЕР / СБРОС ПАМЯТИ"
             textSize = 11f
             typeface = Typeface.MONOSPACE
             setTextColor(neonBlue)
@@ -293,13 +293,12 @@ class MainActivity : AppCompatActivity() {
             setOnClickListener {
                 prefs.edit().putString("persona_prompt", etPersona.text.toString()).apply()
                 PetOverlayService.clearMemory()
-                Toast.makeText(this@MainActivity, "Характер обновлен, старый диалог очищен", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this@MainActivity, "Характер сохранен, память очищена", Toast.LENGTH_SHORT).show()
             }
         })
-        
+
         layout.addView(settingsBox)
 
-        // Кнопка ЗАПУСТИТЬ
         layout.addView(createNeonButton("▶ ЗАПУСТИТЬ AMADEUS", neonBlue, Color.parseColor("#002633")).apply {
             setOnClickListener {
                 if (!Settings.canDrawOverlays(this@MainActivity)) {
@@ -308,15 +307,14 @@ class MainActivity : AppCompatActivity() {
                 }
                 val i = Intent(this@MainActivity, PetOverlayService::class.java)
                 if (Build.VERSION.SDK_INT >= 26) startForegroundService(i) else startService(i)
-                Toast.makeText(this@MainActivity, "Система запущена. Сверни на рабочий стол.", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this@MainActivity, "Amadeus и синяя кнопка голоса запущены!", Toast.LENGTH_SHORT).show()
             }
         })
 
-        // Кнопка ОСТАНОВИТЬ
         layout.addView(createNeonButton("■ ОТКЛЮЧИТЬ СИСТЕМУ", Color.parseColor("#FF4D6D"), Color.parseColor("#1A050A")).apply {
             setOnClickListener {
                 stopService(Intent(this@MainActivity, PetOverlayService::class.java))
-                Toast.makeText(this@MainActivity, "Amadeus отключена.", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this@MainActivity, "Система отключена.", Toast.LENGTH_SHORT).show()
             }
         })
 
@@ -364,62 +362,6 @@ class MainActivity : AppCompatActivity() {
 
     private fun isAccessibilityEnabled(): Boolean {
         val expected = "$packageName/${LauncherDetectorService::class.java.canonicalName}"
-        val enabled = Settings.Secure.getString(contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES) ?: return false
-        val splitter = TextUtils.SimpleStringSplitter(':')
-        splitter.setString(enabled)
-        while (splitter.hasNext()) {
-            if (splitter.next().equals(expected, ignoreCase = true)) return true
-        }
-        return false
-    }
-
-    private fun updatePermissionButtonState() {
-        val neonBlue = Color.parseColor("#00E5FF")
-        val neonGreen = Color.parseColor("#00FF9D")
-        if (hasAllPermissions()) {
-            btnPermissions.text = "ПРАВА: ВСЕ АКТИВНЫ [ЗАБРАТЬ / НАСТРОИТЬ]"
-            btnPermissions.setTextColor(neonGreen)
-            (btnPermissions.background as GradientDrawable).setStroke(3, neonGreen)
-        } else {
-            btnPermissions.text = "ПРАВА: ТРЕБУЕТСЯ ДОСТУП [ВЫДАТЬ ВСЕ]"
-            btnPermissions.setTextColor(neonBlue)
-            (btnPermissions.background as GradientDrawable).setStroke(3, neonBlue)
-        }
-    }
-
-    private fun handlePermissionsAction() {
-        if (hasAllPermissions()) {
-            Toast.makeText(this, "Открой «Разрешения» или «Спец. возможности», чтобы забрать права", Toast.LENGTH_LONG).show()
-            startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
-            return
-        }
-
-        if (!Settings.canDrawOverlays(this)) {
-            Toast.makeText(this, "Шаг 1: Разреши показ поверх других окон", Toast.LENGTH_LONG).show()
-            startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
-            return
-        }
-
-        val runtimePerms = mutableListOf<String>()
-        if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-            runtimePerms.add(Manifest.permission.RECORD_AUDIO)
-        }
-        if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
-            runtimePerms.add(Manifest.permission.POST_NOTIFICATIONS)
-        }
-        if (runtimePerms.isNotEmpty()) {
-            ActivityCompat.requestPermissions(this, runtimePerms.toTypedArray(), 101)
-            return
-        }
-
-        if (!isAccessibilityEnabled()) {
-            Toast.makeText(this, "Последний шаг: Включи Amadeus в скачанных приложениях", Toast.LENGTH_LONG).show()
-            startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
-        }
-    }
-}
-"""
-
 files["app/src/main/java/com/amadeus/pet/LauncherDetectorService.kt"] = """package com.amadeus.pet
 
 import android.accessibilityservice.AccessibilityService
@@ -441,7 +383,7 @@ class LauncherDetectorService : AccessibilityService() {
     override fun onAccessibilityEvent(e: AccessibilityEvent?) {
         if (e?.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
             val pkg = e.packageName?.toString() ?: return
-            if (pkg == "com.android.systemui" || pkg == packageName) return
+            if (pkg == "com.android.systemui" || pkg == packageName || pkg.contains("inputmethod")) return
             PetOverlayService.instance?.setHomeVisibility(launchers.contains(pkg))
         }
     }
@@ -449,12 +391,15 @@ class LauncherDetectorService : AccessibilityService() {
     override fun onInterrupt() {}
 }
 """
+
 files["app/src/main/java/com/amadeus/pet/PetOverlayService.kt"] = """package com.amadeus.pet
 
 import android.app.*
 import android.content.Context
 import android.content.Intent
-import android.graphics.PixelFormat
+import android.graphics.*
+import android.graphics.drawable.AnimatedImageDrawable
+import android.graphics.drawable.GradientDrawable
 import android.media.MediaPlayer
 import android.os.*
 import android.speech.*
@@ -462,6 +407,7 @@ import android.speech.tts.TextToSpeech
 import android.util.Base64
 import android.view.*
 import android.widget.ImageView
+import android.widget.TextView
 import androidx.core.app.NotificationCompat
 import kotlinx.coroutines.*
 import org.json.JSONArray
@@ -485,21 +431,25 @@ class PetOverlayService : Service(), TextToSpeech.OnInitListener {
 
     private lateinit var wm: WindowManager
     private lateinit var petView: ImageView
-    private lateinit var params: WindowManager.LayoutParams
+    private lateinit var micBtn: TextView
+    private lateinit var petParams: WindowManager.LayoutParams
+    private lateinit var btnParams: WindowManager.LayoutParams
     private lateinit var tts: TextToSpeech
     private lateinit var sr: SpeechRecognizer
     private var mediaPlayer: MediaPlayer? = null
     private val scope = CoroutineScope(Dispatchers.Main + SupervisorJob())
+
+    private var currentAnimRes = 0
     private var isSpeaking = false
-    private var isWalking = false
+    private var isBusyAction = false
     private var isListening = false
+    private var actionJob: Job? = null
 
     private val idlePhrases = listOf(
         "Эй, не засиживайся слишком долго, ладно?",
         "Хм... интересно, о чем ты сейчас думаешь.",
         "Все системы работают стабильно. Скучновато даже.",
-        "Если что, я тут. Просто позови, когда понадоблюсь.",
-        "Похоже, сейчас ничего срочного не происходит."
+        "Если что, я тут. Просто нажми синюю кнопку, когда понадоблюсь."
     )
 
     override fun onCreate() {
@@ -512,131 +462,240 @@ class PetOverlayService : Service(), TextToSpeech.OnInitListener {
         tts = TextToSpeech(this, this)
         setupSpeech()
         setupOverlay(prefs.getInt("pet_scale", 100))
+        setupMicButton()
         startLifeCycle()
+    }
+
+    private fun playGif(resId: Int) {
+        if (currentAnimRes == resId) return
+        currentAnimRes = resId
+        try {
+            val source = ImageDecoder.createSource(resources, resId)
+            val drawable = ImageDecoder.decodeDrawable(source)
+            petView.setImageDrawable(drawable)
+            if (drawable is AnimatedImageDrawable) {
+                drawable.start()
+            }
+        } catch (_: Exception) {
+            petView.setImageResource(resId)
+        }
+    }
+
+    private fun playIdleGif() {
+        val choice = if (Random.nextBoolean()) R.drawable.loading else R.drawable.loading2
+        playGif(choice)
     }
 
     private fun setupOverlay(scalePercent: Int) {
         wm = getSystemService(WINDOW_SERVICE) as WindowManager
         petView = ImageView(this).apply {
-            setImageResource(R.drawable.idle)
             scaleType = ImageView.ScaleType.FIT_CENTER
         }
         val m = resources.displayMetrics
-        val baseW = m.widthPixels * 0.32f
+        val baseW = m.widthPixels * 0.34f
         val factor = scalePercent / 100f
         val w = (baseW * factor).toInt()
-        val h = (w * 1.6f).toInt()
+        val h = (w * 1.55f).toInt()
 
-        params = WindowManager.LayoutParams(
+        petParams = WindowManager.LayoutParams(
             w, h,
-            if (Build.VERSION.SDK_INT >= 26) WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
-            else WindowManager.LayoutParams.TYPE_PHONE,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.START
-            x = m.widthPixels - w - 40
-            y = m.heightPixels - h - 150
+            x = m.widthPixels - w - 30
+            y = m.heightPixels - h - 180
         }
 
         petView.setOnTouchListener(object : View.OnTouchListener {
-            var ix = 0; var iy = 0; var tx = 0f; var ty = 0f; var click = false
+            var ix = 0; var iy = 0; var tx = 0f; var ty = 0f
             override fun onTouch(v: View, e: MotionEvent): Boolean {
                 when (e.action) {
-                    MotionEvent.ACTION_DOWN -> { ix = params.x; iy = params.y; tx = e.rawX; ty = e.rawY; click = true }
+                    MotionEvent.ACTION_DOWN -> { ix = petParams.x; iy = petParams.y; tx = e.rawX; ty = e.rawY; return true }
                     MotionEvent.ACTION_MOVE -> {
-                        val dx = (e.rawX - tx).toInt(); val dy = (e.rawY - ty).toInt()
-                        if (Math.abs(dx) > 12 || Math.abs(dy) > 12) click = false
-                        params.x = ix + dx; params.y = iy + dy
-                        wm.updateViewLayout(petView, params)
-                        return true
-                    }
-                    MotionEvent.ACTION_UP -> {
-                        if (click) {
-                            if (e.y < petView.height * 0.33) reactToHeadpat() else startListening()
-                        }
+                        petParams.x = ix + (e.rawX - tx).toInt()
+                        petParams.y = iy + (e.rawY - ty).toInt()
+                        wm.updateViewLayout(petView, petParams)
                         return true
                     }
                 }
                 return false
             }
         })
-        wm.addView(petView, params)
+        wm.addView(petView, petParams)
+        playIdleGif()
+    }
+
+    private fun setupMicButton() {
+        val m = resources.displayMetrics
+        val size = (m.density * 56).toInt()
+
+        micBtn = TextView(this).apply {
+            text = "◉"
+            textSize = 22f
+            gravity = Gravity.CENTER
+            setTextColor(Color.parseColor("#00E5FF"))
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(Color.parseColor("#CC050811"))
+                setStroke((m.density * 3).toInt(), Color.parseColor("#00E5FF"))
+            }
+        }
+
+        btnParams = WindowManager.LayoutParams(
+            size, size,
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.TOP or Gravity.START
+            x = (m.density * 24).toInt()
+            y = m.heightPixels - size - (m.density * 140).toInt()
+        }
+
+        micBtn.setOnTouchListener(object : View.OnTouchListener {
+            var ix = 0; var iy = 0; var tx = 0f; var ty = 0f; var isClick = false
+            override fun onTouch(v: View, e: MotionEvent): Boolean {
+                when (e.action) {
+                    MotionEvent.ACTION_DOWN -> {
+                        ix = btnParams.x; iy = btnParams.y; tx = e.rawX; ty = e.rawY; isClick = true
+                        return true
+                    }
+                    MotionEvent.ACTION_MOVE -> {
+                        val dx = (e.rawX - tx).toInt(); val dy = (e.rawY - ty).toInt()
+                        if (Math.abs(dx) > 12 || Math.abs(dy) > 12) isClick = false
+                        btnParams.x = ix + dx; btnParams.y = iy + dy
+                        wm.updateViewLayout(micBtn, btnParams)
+                        return true
+                    }
+                    MotionEvent.ACTION_UP -> {
+                        if (isClick) interruptAndListen()
+                        return true
+                    }
+                }
+                return false
+            }
+        })
+        wm.addView(micBtn, btnParams)
+    }
+    private fun setMicHighlight(active: Boolean) {
+        val bg = micBtn.background as? GradientDrawable ?: return
+        val color = if (active) Color.parseColor("#00FF9D") else Color.parseColor("#00E5FF")
+        micBtn.setTextColor(color)
+        bg.setStroke((resources.displayMetrics.density * 3).toInt(), color)
     }
 
     fun updateScale(scalePercent: Int) {
-        if (!::petView.isInitialized || !::params.isInitialized) return
+        if (!::petView.isInitialized || !::petParams.isInitialized) return
         val m = resources.displayMetrics
-        val baseW = m.widthPixels * 0.32f
+        val baseW = m.widthPixels * 0.34f
         val factor = scalePercent / 100f
-        params.width = (baseW * factor).toInt()
-        params.height = (params.width * 1.6f).toInt()
-        try { wm.updateViewLayout(petView, params) } catch (_: Exception) {}
+        petParams.width = (baseW * factor).toInt()
+        petParams.height = (petParams.width * 1.55f).toInt()
+        try { wm.updateViewLayout(petView, petParams) } catch (_: Exception) {}
     }
 
     fun setHomeVisibility(isHome: Boolean) {
-        scope.launch { petView.visibility = if (isHome) View.VISIBLE else View.GONE }
-    }
-
-    private fun reactToHeadpat() {
         scope.launch {
-            petView.setImageResource(R.drawable.happy)
-            askLocalBrain("Пользователь погладил тебя по голове. Отреагируй коротко в своем характере.")
+            val vis = if (isHome) View.VISIBLE else View.GONE
+            if (petView.visibility != vis) petView.visibility = vis
+            if (micBtn.visibility != vis) micBtn.visibility = vis
         }
     }
 
     private fun startLifeCycle() {
         scope.launch {
             while (isActive) {
-                delay(Random.nextLong(3000, 6500))
-                if (!isSpeaking && !isWalking && !isListening && petView.visibility == View.VISIBLE) {
-                    petView.setImageResource(R.drawable.blink)
-                    delay(180)
-                    if (!isSpeaking && !isWalking && !isListening) petView.setImageResource(R.drawable.idle)
+                delay(Random.nextLong(6000, 11000))
+                if (!isSpeaking && !isBusyAction && !isListening && petView.visibility == View.VISIBLE) {
+                    playIdleGif()
                 }
             }
         }
         scope.launch {
             while (isActive) {
-                delay(Random.nextLong(15000, 30000))
-                if (!isSpeaking && !isListening && petView.visibility == View.VISIBLE) walkAcrossScreen()
+                delay(Random.nextLong(14000, 26000))
+                if (!isSpeaking && !isBusyAction && !isListening && petView.visibility == View.VISIBLE) {
+                    actionJob = launch {
+                        when (Random.nextInt(3)) {
+                            0 -> walkSmoothly()
+                            1 -> playLongAnim(R.drawable.dance, Random.nextInt(3, 11))
+                            2 -> playLongAnim(R.drawable.guitar, Random.nextInt(3, 11))
+                        }
+                    }
+                }
             }
         }
         scope.launch {
             while (isActive) {
                 delay(Random.nextLong(180000, 420000))
-                if (randomChatterEnabled && !isSpeaking && !isWalking && !isListening && petView.visibility == View.VISIBLE) {
+                if (randomChatterEnabled && !isSpeaking && !isBusyAction && !isListening && petView.visibility == View.VISIBLE) {
                     askLocalBrain("Скажи одну короткую спонтанную фразу от себя, чтобы разбавить тишину.")
                 }
             }
         }
     }
-    private suspend fun walkAcrossScreen() {
-        isWalking = true
-        val sw = resources.displayMetrics.widthPixels
-        val maxTarget = (sw - params.width - 20).coerceAtLeast(30)
-        val target = Random.nextInt(20, maxTarget)
-        val right = target > params.x
-        petView.scaleX = if (right) -1f else 1f
-        petView.setImageResource(R.drawable.walk)
-        while (Math.abs(params.x - target) > 10 && !isListening && !isSpeaking) {
-            params.x += if (right) 8 else -8
-            wm.updateViewLayout(petView, params)
-            delay(35)
-        }
+
+    private suspend fun playLongAnim(resId: Int, loops: Int) {
+        isBusyAction = true
         petView.scaleX = 1f
-        petView.setImageResource(R.drawable.idle)
-        isWalking = false
+        playGif(resId)
+        delay(loops * 1800L)
+        isBusyAction = false
+        if (!isSpeaking && !isListening) playIdleGif()
     }
 
-    private fun startListening() {
+    private suspend fun walkSmoothly() {
+        isBusyAction = true
+        val sw = resources.displayMetrics.widthPixels
+        val maxTarget = (sw - petParams.width - 20).coerceAtLeast(30)
+        val target = Random.nextInt(20, maxTarget)
+        val goRight = target > petParams.x
+        petView.scaleX = if (goRight) 1f else -1f
+        playGif(R.drawable.go)
+
+        val loops = Random.nextInt(1, 3)
+        val totalMs = loops * 1600L
+        val steps = (totalMs / 16L).coerceAtLeast(30L)
+        val startX = petParams.x.toFloat()
+        val deltaX = (target - startX) / steps
+
+        for (step in 1..steps) {
+            if (!isActive || isListening || isSpeaking) break
+            petParams.x = (startX + deltaX * step).toInt()
+            wm.updateViewLayout(petView, petParams)
+            delay(16L)
+        }
+        petView.scaleX = 1f
+        isBusyAction = false
+        if (!isSpeaking && !isListening) playIdleGif()
+    }
+
+    private fun interruptAndListen() {
+        actionJob?.cancel()
+        isBusyAction = false
+        petView.scaleX = 1f
+        mediaPlayer?.stop()
+        tts.stop()
+        isSpeaking = false
+
         isListening = true
-        petView.setImageResource(R.drawable.think)
+        setMicHighlight(true)
+        playIdleGif()
+
         val i = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
             putExtra(RecognizerIntent.EXTRA_LANGUAGE, "ru-RU")
+            putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, packageName)
         }
-        try { sr.startListening(i) } catch (e: Exception) { isListening = false; petView.setImageResource(R.drawable.idle) }
+        try {
+            sr.startListening(i)
+        } catch (_: Exception) {
+            isListening = false
+            setMicHighlight(false)
+            playIdleGif()
+        }
     }
 
     private fun setupSpeech() {
@@ -644,10 +703,15 @@ class PetOverlayService : Service(), TextToSpeech.OnInitListener {
         sr.setRecognitionListener(object : RecognitionListener {
             override fun onResults(r: Bundle?) {
                 isListening = false
+                setMicHighlight(false)
                 val t = r?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull() ?: ""
-                if (t.isNotBlank()) askLocalBrain(t) else petView.setImageResource(R.drawable.idle)
+                if (t.isNotBlank()) askLocalBrain(t) else playIdleGif()
             }
-            override fun onError(e: Int) { isListening = false; petView.setImageResource(R.drawable.idle) }
+            override fun onError(e: Int) {
+                isListening = false
+                setMicHighlight(false)
+                playIdleGif()
+            }
             override fun onReadyForSpeech(p: Bundle?) {}
             override fun onBeginningOfSpeech() {}
             override fun onRmsChanged(p: Float) {}
@@ -660,17 +724,15 @@ class PetOverlayService : Service(), TextToSpeech.OnInitListener {
 
     private fun askLocalBrain(userMessage: String) {
         scope.launch {
-            petView.setImageResource(R.drawable.think)
+            playIdleGif()
             val prefs = getSharedPreferences("amadeus_prefs", Context.MODE_PRIVATE)
             val persona = prefs.getString("persona_prompt", "Ты система Амадеус. Отвечай коротко и живо.") ?: ""
 
             chatHistory.add("user" to userMessage)
-            while (chatHistory.size > 12) {
-                chatHistory.removeAt(0)
-            }
+            while (chatHistory.size > 12) chatHistory.removeAt(0)
 
             val result = withContext(Dispatchers.IO) {
-                                try {
+                try {
                     val url = URL("http://127.0.0" + ".1:8000/chat")
                     val conn = (url.openConnection() as HttpURLConnection).apply {
                         requestMethod = "POST"
@@ -679,7 +741,6 @@ class PetOverlayService : Service(), TextToSpeech.OnInitListener {
                         readTimeout = 30000
                         doOutput = true
                     }
-
                     val historyArray = JSONArray()
                     for ((role, text) in chatHistory) {
                         historyArray.put(JSONObject().apply {
@@ -687,17 +748,14 @@ class PetOverlayService : Service(), TextToSpeech.OnInitListener {
                             put("content", text)
                         })
                     }
-
                     val payload = JSONObject().apply {
                         put("persona", persona)
                         put("history", historyArray)
                     }
-
                     conn.outputStream.use { it.write(payload.toString().toByteArray(Charsets.UTF_8)) }
 
                     if (conn.responseCode == 200) {
-                        val respStr = conn.inputStream.bufferedReader().use { it.readText() }
-                        JSONObject(respStr)
+                        JSONObject(conn.inputStream.bufferedReader().use { it.readText() })
                     } else null
                 } catch (_: Exception) {
                     null
@@ -709,9 +767,7 @@ class PetOverlayService : Service(), TextToSpeech.OnInitListener {
                 val audioBase64 = result.optString("audio_base64", "")
                 if (replyText.isNotBlank()) {
                     chatHistory.add("assistant" to replyText)
-                    while (chatHistory.size > 12) {
-                        chatHistory.removeAt(0)
-                    }
+                    while (chatHistory.size > 12) chatHistory.removeAt(0)
                 }
                 if (audioBase64.isNotBlank()) {
                     playClonedAudio(audioBase64)
@@ -732,17 +788,17 @@ class PetOverlayService : Service(), TextToSpeech.OnInitListener {
 
             mediaPlayer?.release()
             isSpeaking = true
-            petView.setImageResource(R.drawable.talk)
+            playGif(R.drawable.talk)
 
             mediaPlayer = MediaPlayer().apply {
                 setDataSource(tempWav.absolutePath)
                 setOnCompletionListener {
                     isSpeaking = false
-                    petView.setImageResource(R.drawable.idle)
+                    playIdleGif()
                 }
                 setOnErrorListener { _, _, _ ->
                     isSpeaking = false
-                    petView.setImageResource(R.drawable.idle)
+                    playIdleGif()
                     true
                 }
                 prepare()
@@ -750,18 +806,18 @@ class PetOverlayService : Service(), TextToSpeech.OnInitListener {
             }
         } catch (_: Exception) {
             isSpeaking = false
-            petView.setImageResource(R.drawable.idle)
+            playIdleGif()
         }
     }
 
     private fun speakFallback(t: String) {
         isSpeaking = true
-        petView.setImageResource(R.drawable.talk)
+        playGif(R.drawable.talk)
         tts.speak(t, TextToSpeech.QUEUE_FLUSH, null, "amadeus")
         scope.launch {
             delay((t.length * 75L).coerceAtLeast(1500L))
             isSpeaking = false
-            petView.setImageResource(R.drawable.idle)
+            playIdleGif()
         }
     }
 
@@ -780,30 +836,9 @@ class PetOverlayService : Service(), TextToSpeech.OnInitListener {
             )
         }
         startForeground(1, NotificationCompat.Builder(this, id)
-            .setContentTitle("Система Amadeus активна")
+            .setContentTitle("Система Amadeus v3.0 активна")
             .setContentText("Только на рабочем столе")
             .setSmallIcon(android.R.drawable.ic_dialog_info)
             .build())
     }
 
-    override fun onDestroy() {
-        super.onDestroy()
-        instance = null
-        scope.cancel()
-        mediaPlayer?.release()
-        wm.removeView(petView)
-        tts.shutdown()
-        sr.destroy()
-    }
-
-    override fun onBind(intent: Intent?): IBinder? = null
-}
-"""
-
-for path, content in files.items():
-    with open(path, "w", encoding="utf-8") as f:
-        f.write(content.strip() + "\n")
-
-subprocess.run(["gradle", "wrapper", "--gradle-version", "8.5"], check=True)
-os.chmod("gradlew", 0o755)
-subprocess.run(["./gradlew", "assembleDebug"], check=True)
