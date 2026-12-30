@@ -347,6 +347,42 @@ class MainActivity : AppCompatActivity() {
             )
             lp.setMargins(0, 0, 0, 24)
             layoutParams = lp
+        }    
+        private fun updatePermissionButtonState() {
+        if (!::permBtn.isInitialized) return
+        if (hasAllPermissions()) {
+            permBtn.text = "✓ ВСЕ ПРАВА ВЫДАНЫ (СБРОС)"
+            (permBtn.background as? GradientDrawable)?.setStroke(3, Color.parseColor("#00E676"))
+            permBtn.setTextColor(Color.parseColor("#00E676"))
+        } else {
+            permBtn.text = "⚠ ВЫДАТЬ ВСЕ ПРАВА"
+            (permBtn.background as? GradientDrawable)?.setStroke(3, Color.parseColor("#FF5252"))
+            permBtn.setTextColor(Color.parseColor("#FF5252"))
+        }
+    }
+
+    private fun handlePermissionsAction() {
+        if (hasAllPermissions()) {
+            startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
+            return
+        }
+        if (!Settings.canDrawOverlays(this)) {
+            startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
+            return
+        }
+        val perms = mutableListOf<String>()
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            perms.add(Manifest.permission.RECORD_AUDIO)
+        }
+        if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            perms.add(Manifest.permission.POST_NOTIFICATIONS)
+        }
+        if (perms.isNotEmpty()) {
+            ActivityCompat.requestPermissions(this, perms.toTypedArray(), 101)
+            return
+        }
+        if (!isAccessibilityEnabled()) {
+            startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
         }
     }
 
@@ -362,7 +398,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun isAccessibilityEnabled(): Boolean {
         val expected = "$packageName/${LauncherDetectorService::class.java.canonicalName}"
-                val enabled = Settings.Secure.getString(contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES) ?: return false
+        val enabled = Settings.Secure.getString(contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES) ?: return false
         return enabled.split(':').any { it.equals(expected, ignoreCase = true) }
     }
 }
@@ -667,7 +703,7 @@ class PetOverlayService : Service(), TextToSpeech.OnInitListener {
         val deltaX = (target - startX) / steps
 
         for (step in 1..steps) {
-            if (!isActive || isListening || isSpeaking) break
+            if (!scope.isActive || isListening || isSpeaking) break
             petParams.x = (startX + deltaX * step).toInt()
             wm.updateViewLayout(petView, petParams)
             delay(16L)
